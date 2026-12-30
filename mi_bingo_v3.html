@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><meta name="apple-mobile-web-app-capable" content="yes"><title>Mi Bingo</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#18253a;font:16px -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}main{max-width:740px;margin:auto;padding:16px 10px 40px}h1{margin:4px 0;font-size:30px}p{line-height:1.45;margin:8px 0}button,select{font:inherit;cursor:pointer;touch-action:manipulation}button{border:0;border-radius:10px;padding:12px;background:#1455bd;color:white;font-weight:650}button:active{transform:scale(.97)}.panel,.ticket{background:white;border:1px solid #d5dce7;border-radius:15px;padding:12px;margin:12px 0}.controls{display:flex;gap:8px;align-items:center;flex-wrap:wrap}select{padding:10px;border:1px solid #aeb9ca;border-radius:8px;background:white;color:#18253a}.muted{color:#536174;font-size:14px}.ticket h2{font-size:18px;margin:0 0 8px;display:flex;justify-content:space-between;align-items:center}.grid{display:grid;grid-template-columns:repeat(9,minmax(0,1fr));gap:3px}.cell{border:1px solid #b9c8d8;border-radius:5px;min-width:0;height:clamp(35px,8.5vw,56px);display:flex;align-items:center;justify-content:center;font-size:clamp(17px,4.5vw,26px);font-weight:700;padding:0;background:#fff;color:#152b45}.blank{background:#e8edf3;border:1px solid #e8edf3}.hit{background:#16804a;color:white;border-color:#16804a}.line{background:#f6cb51;color:#372700;border-color:#b8880d}.bingo{background:#8239b5;color:white;border-color:#8239b5}.status{font-size:13px;font-weight:600}.notice{background:#e4efff;border-radius:10px;padding:10px;margin:10px 0;min-height:40px}.secondary{background:#e1e7f0;color:#253650}.danger{background:#fff0ee;color:#a52c22}.footer{margin-top:20px}button:focus-visible,select:focus-visible{outline:3px solid #f59e0b;outline-offset:2px}
+</style></head><body><main>
+<h1>🎱 Mi Bingo</h1><p class="muted">Bingo español · 90 números · Sin números repetidos</p>
+<div class="panel"><div class="controls"><label for="count">Cartones</label><select id="count"><option>1</option><option>2</option><option selected>3</option><option>4</option><option>5</option><option>6</option></select><button id="generate">Nuevos cartones</button></div><p class="muted">Pulsa directamente los números de tus cartones cuando salgan. Vuelve a pulsarlos para desmarcarlos.</p></div>
+<div class="notice" id="status" role="status" aria-live="polite"></div><div id="tickets"></div>
+<div class="controls footer"><button class="secondary" id="reset" type="button">Desmarcar todo</button></div>
+</main><script>
+const $=id=>document.getElementById(id);
+let cards=[], marked=new Set();
+function shuffle(a){for(let i=a.length-1;i>0;i--){let j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function generate(){
+ // Six cards together form a complete strip of 90 unique numbers.
+ let masks=Array.from({length:6},(_,k)=>Array.from({length:3},(_,r)=>Array.from({length:9},(_,c)=>((c-(k%3+3*r)+9)%9)<5)));
+ // Shift one position from the first to the last column: 9,10,...,10,11.
+ let candidates=[];for(let k=0;k<6;k++)for(let r=0;r<3;r++)if(masks[k][r][0]&&!masks[k][r][8]&&masks[k].filter(row=>row[0]).length>1)candidates.push([k,r]);
+ let [k,r]=candidates[Math.floor(Math.random()*candidates.length)];masks[k][r][0]=false;masks[k][r][8]=true;
+ // Randomize the layout with swaps, keeping 5 numbers per row and at least one per column per card.
+ for(let t=0;t<12000;t++){
+  let a=Math.floor(Math.random()*6),b=Math.floor(Math.random()*6),x=Math.floor(Math.random()*3),y=Math.floor(Math.random()*3),c=Math.floor(Math.random()*9),d=Math.floor(Math.random()*9);
+  if(a===b&&x===y)continue;
+  if(masks[a][x][c]&&!masks[a][x][d]&&!masks[b][y][c]&&masks[b][y][d]&&masks[a].filter(z=>z[c]).length>1&&masks[b].filter(z=>z[d]).length>1){
+   masks[a][x][c]=false;masks[a][x][d]=true;masks[b][y][c]=true;masks[b][y][d]=false;
+  }
+ }
+ let out=Array.from({length:6},()=>Array.from({length:3},()=>Array(9).fill(null)));
+ for(let c=0;c<9;c++){
+  let nums=c===0?Array.from({length:9},(_,i)=>i+1):c===8?Array.from({length:11},(_,i)=>80+i):Array.from({length:10},(_,i)=>10*c+i);
+  shuffle(nums);let pos=[];
+  for(let k=0;k<6;k++)for(let r=0;r<3;r++)if(masks[k][r][c])pos.push([k,r]);
+  // Assign random subsets to cards, then sort within each card's column.
+  shuffle(pos);let assigned=Array.from({length:6},()=>[]);
+  pos.forEach(([k,r],i)=>assigned[k].push({r,n:nums[i]}));
+  for(let k=0;k<6;k++){assigned[k].sort((a,b)=>a.r-b.r);let ns=assigned[k].map(v=>v.n).sort((a,b)=>a-b);assigned[k].forEach((v,i)=>out[k][v.r][c]=ns[i]);}
+ }
+ cards=shuffle(out).slice(0,Number($('count').value));marked=new Set();render();save();
+}
+function save(){try{localStorage.setItem('miBingoV2',JSON.stringify({cards,marked:[...marked],count:$('count').value}))}catch(e){}}
+function render(){
+ let root=$('tickets');root.innerHTML='';let wins=[];
+ cards.forEach((card,i)=>{
+  let completed=card.map(row=>row.every(n=>n===null||marked.has(n))),full=completed.every(Boolean),lines=completed.filter(Boolean).length;
+  if(full)wins.push('¡Bingo en el cartón '+(i+1)+'!');else if(lines)wins.push('¡Línea en el cartón '+(i+1)+'!');
+  let el=document.createElement('section');el.className='ticket';
+  let h=document.createElement('h2');h.innerHTML='Cartón '+(i+1)+' <span class="status">'+card.flat().filter(n=>n!==null&&marked.has(n)).length+'/15</span>';el.append(h);
+  let grid=document.createElement('div');grid.className='grid';
+  card.forEach((row,r)=>row.forEach(n=>{
+   if(n===null){let blank=document.createElement('div');blank.className='cell blank';grid.append(blank);return}
+   let b=document.createElement('button');b.className='cell'+(marked.has(n)?' hit':'')+(full?' bingo':completed[r]?' line':'');b.textContent=n;b.setAttribute('aria-pressed',String(marked.has(n)));b.setAttribute('aria-label','Cartón '+(i+1)+', número '+n);
+   b.onclick=()=>{if(marked.has(n))marked.delete(n);else marked.add(n);render();save();let next=document.querySelector('[aria-label="Cartón '+(i+1)+', número '+n+'"]');if(next)next.focus({preventScroll:true})};grid.append(b);
+  }));el.append(grid);root.append(el);
+ });
+ $('status').textContent=wins.length?wins.join(' · '):'Partida en curso · '+marked.size+' números marcados';
+}
+$('generate').onclick=()=>{if(marked.size&&!confirm('¿Generar nuevos cartones y perder las marcas actuales?'))return;generate()};
+$('count').onchange=()=>{if(marked.size&&!confirm('¿Cambiar los cartones y reiniciar la partida?')){$('count').value=String(cards.length);return}generate()};
+$('reset').onclick=()=>{marked.clear();render();save();$('status').textContent='Todos los números desmarcados. Puedes volver a jugar con los mismos cartones.';};
+try{let s=JSON.parse(localStorage.getItem('miBingoV2'));if(s&&Array.isArray(s.cards)&&s.cards.length>=1&&s.cards.length<=6&&s.cards.every(c=>Array.isArray(c)&&c.length===3&&c.every(r=>Array.isArray(r)&&r.length===9))){cards=s.cards;marked=new Set(s.marked||[]);$('count').value=String(cards.length);render()}else generate()}catch(e){generate()}
+</script></body></html>
